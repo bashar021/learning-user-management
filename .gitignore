@@ -23,6 +23,9 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
+# Personal (not part of the project)
+resume.tex
+
 # OS / editor
 .DS_Store
 .idea/
