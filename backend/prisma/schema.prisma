@@ -1,0 +1,231 @@
+// Prisma schema
+// Docs: https://www.prisma.io/docs
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String           @id @default(uuid())
+  email           String           @unique
+  name            String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  userRoles       UserRole[]
+  refreshTokens   RefreshToken[]
+  userAttributes  UserAttribute[]
+  userPermissions UserPermission[]
+  userPolicies    UserPolicy[]
+
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid())
+  token     String    @unique // store a hash in production, not the raw token
+  userId    String
+  expiresAt DateTime
+  revokedAt DateTime? // null = still active
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Role {
+  id              String           @id @default(uuid())
+  name            String           @unique
+  description     String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+  rolePolicies    RolePolicy[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String  @id @default(uuid())
+  name        String  @unique // e.g. "user.create", "role.delete"
+  description String?
+
+  // Structured form: permission = (resourceType, action). Optional so plain
+  // string permissions still work; SetNull keeps the permission if the
+  // referenced type/action is deleted.
+  resourceTypeId String?
+  actionId       String?
+
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  rolePermissions RolePermission[]
+  userPermissions UserPermission[]
+
+  resourceType ResourceType? @relation(fields: [resourceTypeId], references: [id], onDelete: SetNull)
+  action       Action?       @relation(fields: [actionId], references: [id], onDelete: SetNull)
+
+  @@unique([resourceTypeId, actionId])
+  @@index([resourceTypeId])
+  @@index([actionId])
+  @@map("permissions")
+}
+
+// Action vocabulary (create, read, update, delete, ...).
+model Action {
+  id          String       @id @default(uuid())
+  name        String       @unique
+  description String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  permissions Permission[]
+
+  @@map("actions")
+}
+
+// Explicit many-to-many join table between Role and Permission.
+model RolePermission {
+  id           String   @id @default(uuid())
+  roleId       String
+  permissionId String
+  assignedAt   DateTime @default(now())
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, permissionId])
+  @@index([roleId])
+  @@index([permissionId])
+  @@map("role_permissions")
+}
+
+model ResourceType {
+  id          String       @id @default(uuid())
+  name        String       @unique // e.g. "user", "project", "document"
+  description String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  permissions Permission[]
+
+  @@map("resource_types")
+}
+
+model Policy {
+  id           String       @id @default(uuid())
+  name         String       @unique
+  description  String?
+  effect       String       @default("allow") // "allow" | "deny"
+  document     Json? // optional policy rules/statements
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  rolePolicies RolePolicy[]
+  userPolicies UserPolicy[]
+
+  @@map("policies")
+}
+
+// Explicit many-to-many join table between Role and Policy.
+model RolePolicy {
+  id         String   @id @default(uuid())
+  roleId     String
+  policyId   String
+  assignedAt DateTime @default(now())
+
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  policy Policy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@unique([roleId, policyId])
+  @@index([roleId])
+  @@index([policyId])
+  @@map("role_policies")
+}
+
+// Append-only record of actions performed in the system.
+// Intentionally has no foreign keys so logs survive user/role deletion.
+model AuditLog {
+  id         String   @id @default(uuid())
+  action     String // e.g. "user.created", "role.deleted"
+  entityType String? // e.g. "User", "Role"
+  entityId   String? // id of the affected entity
+  userId     String? // who performed the action (nullable, no FK)
+  metadata   Json? // arbitrary extra context
+  createdAt  DateTime @default(now())
+
+  @@index([entityType, entityId])
+  @@index([userId])
+  @@map("audit_logs")
+}
+
+// ABAC subject attributes (key/value) for a user, e.g. department=finance.
+model UserAttribute {
+  id        String   @id @default(uuid())
+  userId    String
+  key       String
+  value     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([userId])
+  @@map("user_attributes")
+}
+
+// Direct permission grant/override for a user (bypasses roles).
+// effect lets you grant ("allow") or explicitly revoke ("deny").
+model UserPermission {
+  id           String   @id @default(uuid())
+  userId       String
+  permissionId String
+  effect       String   @default("allow") // "allow" | "deny"
+  assignedAt   DateTime @default(now())
+
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, permissionId])
+  @@index([userId])
+  @@index([permissionId])
+  @@map("user_permissions")
+}
+
+// Direct policy attachment for a user (bypasses roles).
+model UserPolicy {
+  id         String   @id @default(uuid())
+  userId     String
+  policyId   String
+  assignedAt DateTime @default(now())
+
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  policy Policy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, policyId])
+  @@index([userId])
+  @@index([policyId])
+  @@map("user_policies")
+}
+
+// Explicit many-to-many join table between User and Role.
+model UserRole {
+  id         String   @id @default(uuid())
+  userId     String
+  roleId     String
+  assignedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("user_roles")
+}

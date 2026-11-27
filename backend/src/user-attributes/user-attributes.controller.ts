@@ -1,0 +1,54 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { UserAttributesService } from './user-attributes.service';
+import { CreateUserAttributeDto } from './dto/create-user-attribute.dto';
+import { UpdateUserAttributeDto } from './dto/update-user-attribute.dto';
+
+@Controller('user-attributes')
+export class UserAttributesController {
+  constructor(
+    private readonly userAttributesService: UserAttributesService,
+  ) {}
+
+  @Post()
+  create(@Body() createUserAttributeDto: CreateUserAttributeDto) {
+    return this.userAttributesService.create(createUserAttributeDto);
+  }
+
+  @Get()
+  findAll(@Query('userId') userId?: string) {
+    return this.userAttributesService.findAll(userId);
+  }
+
+  // Convenience: all attributes for a user as a { key: value } map
+  @Get('user/:userId/map')
+  findMapForUser(@Param('userId') userId: string) {
+    return this.userAttributesService.findMapForUser(userId);
+  }
+
+  @Get(':id')
+  findOne(@Param('id') id: string) {
+    return this.userAttributesService.findOne(id);
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() updateUserAttributeDto: UpdateUserAttributeDto,
+  ) {
+    return this.userAttributesService.update(id, updateUserAttributeDto);
+  }
+
+  @Delete(':id')
+  remove(@Param('id') id: string) {
+    return this.userAttributesService.remove(id);
+  }
+}
